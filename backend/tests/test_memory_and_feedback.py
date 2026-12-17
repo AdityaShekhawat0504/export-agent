@@ -24,7 +24,7 @@ async def test_save_existing_updates_counters(db):
     await save_memory("apples", "0808.10", 0.9, db)
     memory = await find_memory("apples", db)
     assert memory.total_observations == 2
-    assert memory.memory_hits == 1
+    assert memory.memory_hits == 0  # re-classification is not a memory hit
 
 
 async def test_feedback_creates_new_memory(db):
