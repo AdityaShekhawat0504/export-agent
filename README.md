@@ -1,6 +1,7 @@
 # Export Agent — AI-Assisted Export Compliance Engine
 
 [![CI](https://github.com/AdityaShekhawat0504/export-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/AdityaShekhawat0504/export-agent/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **A FastAPI service that classifies export shipments into HS codes with an LLM, screens the destination and the counterparty, remembers human corrections, and returns an approve / review / block decision with a stored reason.**
 
@@ -129,15 +130,16 @@ cd backend && pip install -r requirements-dev.txt && ruff check . && pytest -q
 ```
 
 Tests need no database, network, or API key (OpenAI is mocked; SQLite in memory).
+Each request is one transaction: services only stage changes, and the route commits once.
 
 ## API
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | `GET` | `/health` | – | `{"status": "ok"}` |
-| `POST` | `/shipments` | `description`, `destination_country`, `counterparty_name` | Shipment with `hs_code`, `confidence`, `source`, `status`, `blocked`, `decision_reason` |
+| `POST` | `/shipments` | `description`, `destination_country` (ISO alpha-2, e.g. `DE`), `counterparty_name` | Shipment with `hs_code`, `confidence`, `source`, `status`, `blocked`, `decision_reason` |
 | `GET` | `/shipments` | – | All shipments |
-| `POST` | `/feedback` | `description`, `hs_code` | Updated memory entry |
+| `POST` | `/feedback` | `description`, `hs_code` (`XXXX.XX`) | Updated memory entry |
 
 ## Stack
 
@@ -162,3 +164,7 @@ Python · FastAPI · SQLAlchemy 2 (async) · asyncpg · PostgreSQL 15 · OpenAI 
 ## Author
 
 Aditya Singh Shekhawat
+
+## License
+
+MIT. See [LICENSE](LICENSE).
