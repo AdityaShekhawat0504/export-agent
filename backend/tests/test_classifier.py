@@ -19,6 +19,7 @@ def _fake_openai(monkeypatch, *, content=None, error=None):
     client = MagicMock()
     client.chat.completions.create = create
     monkeypatch.setattr(classifier, "AsyncOpenAI", MagicMock(return_value=client))
+    classifier._client.cache_clear()  # the real client is cached per key
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     return create
 

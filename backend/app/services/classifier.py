@@ -1,7 +1,11 @@
+import logging
 import os
 import re
+from functools import lru_cache
 
 from openai import AsyncOpenAI
+
+logger = logging.getLogger(__name__)
 
 # Returned whenever the agent has no trustworthy classification. Confidence 0.0
 # guarantees the risk engine routes the shipment to a human instead of approving it.
@@ -25,7 +29,12 @@ SYSTEM_PROMPT = (
 )
 
 
-async def classify_product(description: str):
+@lru_cache(maxsize=4)
+def _client(api_key: str) -> AsyncOpenAI:
+    return AsyncOpenAI(api_key=api_key)
+
+
+async def classify_product(description: str) -> dict:
     if not description or not description.strip():
         return dict(UNKNOWN)
 
@@ -35,7 +44,7 @@ async def classify_product(description: str):
         # The shipment goes to manual review; a human code via /feedback is reused later.
         return dict(UNKNOWN)
 
-    client = AsyncOpenAI(api_key=api_key)
+    client = _client(api_key)
 
     try:
         response = await client.chat.completions.create(
@@ -45,11 +54,11 @@ async def classify_product(description: str):
                 {"role": "user", "content": description},
             ],
         )
-    except Exception as e:
-        print("AI error:", e)
+    except Exception:
+        logger.exception("Classifier request failed; routing to manual review")
         return dict(UNKNOWN)
 
-    text = response.choices[0].message.content.strip()
+    text = (response.choices[0].message.content or "").strip()
     match = re.search(r"\d{4}\.\d{2}", text)
     if not match:
         return dict(UNKNOWN)
