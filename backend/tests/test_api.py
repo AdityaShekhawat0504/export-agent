@@ -104,3 +104,26 @@ async def test_denied_party_is_blocked_end_to_end(client):
     assert body["status"] == "blocked"
     assert body["blocked"] is True
     assert body["decision_reason"] == "Denied party match: Rosoboronexport (score 1.0) (ai)"
+
+
+async def test_invalid_country_code_is_rejected(client):
+    response = await client.post("/shipments", json=_shipment(country="Germany"))
+    assert response.status_code == 422
+
+
+async def test_invalid_hs_code_feedback_is_rejected(client):
+    response = await client.post("/feedback", json={"description": "pump", "hs_code": "84136"})
+    assert response.status_code == 422
+
+
+async def test_memory_hits_count_only_memory_answers(client, session_factory):
+    from app.services.memory import find_memory
+
+    await client.post("/feedback", json={"description": "Copper wire", "hs_code": "7408.11"})
+    for _ in range(2):
+        response = await client.post("/shipments", json=_shipment(description="copper wire"))
+        assert response.json()["source"] == "memory"
+
+    async with session_factory() as session:
+        memory = await find_memory("copper wire", session)
+        assert memory.memory_hits == 2
