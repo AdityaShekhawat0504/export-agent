@@ -49,7 +49,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 There is no accuracy benchmark or labelled evaluation set in this repository, so no
 classification-accuracy numbers are claimed. What the code does guarantee, and the
-test suite (`backend/tests/`, 47 tests, ~1 s) checks:
+test suite (`backend/tests/`, 50 tests, ~1 s) checks:
 
 | Rule | Value in code |
 |---|---|
