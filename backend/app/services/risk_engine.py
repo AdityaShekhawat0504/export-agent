@@ -12,7 +12,7 @@ def evaluate_risk(
     counterparty_name: str | None = None,
 ):
 
-    # 🚫 Hard block countries
+    # Hard block: embargoed destinations.
     if (destination_country or "").strip().upper() in SANCTIONED_COUNTRIES:
         return {
             "status": "blocked",
@@ -20,7 +20,7 @@ def evaluate_risk(
             "reason": "Sanctioned country"
         }
 
-    # 🚫 / ⚠️ Denied-party screening of the counterparty
+    # Denied-party screening of the counterparty.
     hit = screen_party(counterparty_name) if counterparty_name else None
     if hit and hit["score"] >= BLOCK_THRESHOLD:
         return {
@@ -35,7 +35,7 @@ def evaluate_risk(
             "reason": f"Possible denied party match: {hit['match']} (score {hit['score']})"
         }
 
-    # ⚠️ No classification at all → a human decides, never auto-approve
+    # No classification at all: a human decides, never auto-approve.
     if hs_code == "UNKNOWN":
         return {
             "status": "review",
@@ -43,7 +43,7 @@ def evaluate_risk(
             "reason": "No HS classification available"
         }
 
-    # ⚠️ Low confidence → manual review
+    # Low confidence: manual review.
     if confidence < CONFIDENCE_THRESHOLD:
         return {
             "status": "review",
@@ -51,7 +51,6 @@ def evaluate_risk(
             "reason": "Low confidence classification"
         }
 
-    # ✅ Safe
     return {
         "status": "approved",
         "blocked": False,

@@ -12,7 +12,7 @@ class ExportShipment(Base):
     destination_country = Column(String)
     counterparty_name = Column(String)
 
-    # 🔥 INTELLIGENCE STORAGE (CRITICAL)
+    # Classification that drove the decision.
     hs_code = Column(String)
     confidence = Column(Float)
     source = Column(String)  # ai / memory / human_feedback
@@ -25,7 +25,7 @@ class ExportShipment(Base):
 class ProductMemory(Base):
     __tablename__ = "product_memory"
 
-    # 🔥 fingerprint = PRIMARY KEY (VERY IMPORTANT)
+    # Primary key is the description fingerprint, so one row per product.
     id = Column(String, primary_key=True)
 
     fingerprint = Column(String, unique=True)

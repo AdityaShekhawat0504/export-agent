@@ -12,18 +12,17 @@ async def apply_feedback(description: str, correct_hs_code: str, db):
     memory = result.scalar_one_or_none()
 
     if memory:
-        # 🔥 Override with human truth
+        # A human-confirmed code overrides whatever the AI said.
         memory.hs_code = correct_hs_code
         memory.confidence = 1.0
         memory.source = "human_feedback"
         memory.total_observations += 1
 
     else:
-        # 🔥 Create new entry from feedback
         memory = ProductMemory(
             id=fp,  # primary key has no default; same scheme as memory.save_memory
             fingerprint=fp,
-            normalized_name=description.lower(),
+            normalized_name=description.lower().strip(),
             hs_code=correct_hs_code,
             confidence=1.0,
             source="human_feedback",
