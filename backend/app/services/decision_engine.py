@@ -1,41 +1,34 @@
-from app.services.memory import find_memory, save_memory, record_hit
+"""Decide an HS code: trusted memory first, then the AI classifier."""
+import logging
+
 from app.services.classifier import classify_product
+from app.services.memory import find_memory, record_hit, save_memory
+
+logger = logging.getLogger(__name__)
+
+# AI results are stored with confidence 0.9, so only human-confirmed codes
+# (or anything a human raised to >= 0.95) are reused without asking the AI again.
+TRUSTED_MEMORY_CONFIDENCE = 0.95
 
 
-async def classify_with_intelligence(db, description: str):
-
-    # 🔥 1. Check memory
+async def classify_with_intelligence(db, description: str) -> dict:
     memory = await find_memory(description, db)
 
     if memory:
-        # ✅ Only trust memory if strong enough
-        if memory.confidence >= 0.95 or memory.source == "human_feedback":
-
-            await record_hit(memory, db)
-
+        trusted = memory.source == "human_feedback"
+        if trusted or memory.confidence >= TRUSTED_MEMORY_CONFIDENCE:
+            record_hit(memory)
             return {
                 "hs_code": memory.hs_code,
                 "confidence": memory.confidence,
-                "source": "memory"
+                "source": "memory",
             }
+        logger.info("Memory for %r is below the trust threshold; asking the AI", description)
 
-        # ⚠️ Weak memory → ignore and go to AI
-        print("⚠️ Weak memory ignored, using AI")
-
-    # 🔥 2. AI classification
     result = await classify_product(description)
 
-    # 🔥 3. Save AI result to memory (never store a non-answer)
+    # Never store a non-answer.
     if result["hs_code"] != "UNKNOWN":
-        await save_memory(
-            description,
-            result["hs_code"],
-            result["confidence"],
-            db
-        )
+        await save_memory(description, result["hs_code"], result["confidence"], db)
 
-    return {
-        "hs_code": result["hs_code"],
-        "confidence": result["confidence"],
-        "source": "ai"
-    }
+    return {"hs_code": result["hs_code"], "confidence": result["confidence"], "source": "ai"}

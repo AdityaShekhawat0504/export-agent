@@ -4,47 +4,31 @@ from app.services.risk_engine import evaluate_risk
 
 
 class ShipmentService:
-
-    async def create(self, data, db):
-
-        # 🔥 STEP 1: Get intelligence (AI + Memory)
+    async def create(self, data, db) -> ExportShipment:
+        # 1. Classify (memory, then AI).
         decision = await classify_with_intelligence(db, data.description)
 
-        hs_code = decision["hs_code"]
-        confidence = decision["confidence"]
-        source = decision["source"]
-
-        # 🔥 STEP 2: Risk evaluation (separate engine)
+        # 2. Risk evaluation is a separate, deterministic engine.
         risk = evaluate_risk(
             data.destination_country,
-            confidence,
-            hs_code=hs_code,
+            decision["confidence"],
+            hs_code=decision["hs_code"],
             counterparty_name=data.counterparty_name,
         )
 
-        status = risk["status"]
-        blocked = risk["blocked"]
-        reason = f"{risk['reason']} ({source})"
-
-        # 🔥 STEP 3: Create shipment
+        # 3. Stage the shipment; the route commits the whole request once.
         shipment = ExportShipment(
             description=data.description,
             destination_country=data.destination_country,
             counterparty_name=data.counterparty_name,
-            status=status,
-            blocked=blocked,
-            decision_reason=reason,
-
-            # 🔥 Intelligence fields (VERY IMPORTANT)
-            hs_code=hs_code,
-            confidence=confidence,
-            source=source
+            status=risk["status"],
+            blocked=risk["blocked"],
+            decision_reason=f"{risk['reason']} ({decision['source']})",
+            hs_code=decision["hs_code"],
+            confidence=decision["confidence"],
+            source=decision["source"],
         )
-
         db.add(shipment)
-        await db.commit()
-        await db.refresh(shipment)
-
         return shipment
 
 

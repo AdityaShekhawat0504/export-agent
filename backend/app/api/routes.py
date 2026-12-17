@@ -1,23 +1,21 @@
 from fastapi import APIRouter, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
-from app.schemas.schemas import ShipmentCreate, FeedbackRequest
 from app.models.models import ExportShipment
+from app.schemas.schemas import FeedbackRequest, ShipmentCreate
 from app.services.shipment import shipment_service
 from app.services.feedback_service import apply_feedback
 
 router = APIRouter()
 
 
-# 🔌 DB Dependency
 async def get_db():
     async with AsyncSessionLocal() as session:
         yield session
 
 
-# 🚀 CREATE SHIPMENT
 @router.post("/shipments")
 async def create_shipment(
     data: ShipmentCreate,
@@ -31,14 +29,13 @@ async def create_shipment(
     return shipment
 
 
-# 📦 LIST SHIPMENTS
 @router.get("/shipments")
 async def list_shipments(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(ExportShipment))
     return result.scalars().all()
 
 
-# 🔥 FEEDBACK (HUMAN LEARNING LOOP)
+# Human correction: the confirmed code is reused for this product from now on.
 @router.post("/feedback")
 async def feedback(
     data: FeedbackRequest,
