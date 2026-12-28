@@ -3,5 +3,8 @@ uvicorn[standard]==0.54.0
 SQLAlchemy[asyncio]==2.1.6
 asyncpg==0.32.0
 pydantic==2.14.2
+pydantic-settings==2.16.4
 openai==3.42.1
 greenlet==3.5.6
+httpx==0.28.1
+rapidfuzz==4.0.1

@@ -1,18 +1,13 @@
-# Python
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
+.venv/
 venv/
 .env
-
-# Mac
-.DS_Store
-
-# Database
-*.db
-
-# Logs
-*.log.venv/
 .pytest_cache/
 .ruff_cache/
+.DS_Store
+*.db
+*.log
+
+# Downloaded sanctions lists (python -m app.sync_sanctions)
+/data/
