@@ -1,88 +1,53 @@
 # Architecture
 
-Export Agent is a single FastAPI service backed by PostgreSQL. It takes an export
-shipment, assigns it an HS (Harmonized System) code, and returns a compliance
-decision: `approved`, `review`, or `blocked`.
+One FastAPI service, one PostgreSQL database, one static page. The AI sits behind a single module
+and has no path to an approval.
 
-## Components
+## Modules (`backend/app`)
 
-| Component | File | Responsibility |
-|---|---|---|
-| API | `backend/app/api/routes.py` | `POST /shipments`, `GET /shipments`, `POST /feedback`; one DB session per request |
-| App / startup | `backend/app/main.py` | Creates tables on startup (`create_all`), exposes `GET /health` |
-| Shipment service | `backend/app/services/shipment.py` | Orchestrates one shipment: classify → evaluate risk → persist |
-| Decision engine | `backend/app/services/decision_engine.py` | Chooses between memory and the AI classifier |
-| Memory | `backend/app/services/memory.py` | Stores/looks up past classifications by fingerprint (SHA-256 of the lower-cased, trimmed description) |
-| Classifier | `backend/app/services/classifier.py` | Calls OpenAI `gpt-4o-mini`, extracts an `XXXX.XX` code with a regex; returns `UNKNOWN` at 0.0 without a key, on error, or on unparseable output |
-| Risk engine | `backend/app/services/risk_engine.py` | Pure function: sanctioned destination or strong denied-party match → block; near match, `UNKNOWN` code or confidence < 0.75 → review; otherwise approve |
-| Screening | `backend/app/services/screening.py` | Fuzzy-matches the counterparty (normalised case, punctuation, legal forms) against a denied-parties list |
-| Feedback | `backend/app/services/feedback_service.py` | Writes a human-corrected HS code into memory with confidence 1.0 |
-| Persistence | `backend/app/core/database.py`, `backend/app/models/models.py` | Async SQLAlchemy engine; tables `export_shipments`, `product_memory` |
+| Module | Responsibility |
+|---|---|
+| `api/routes.py` | HTTP only; commits once per request |
+| `services/shipments.py` | The workflow: submit, review, remember the confirmed product |
+| `services/rules.py` | Deterministic rules that return findings; no AI, no database |
+| `services/screening.py` | Name matching against the sanctions lists |
+| `services/classifier.py` | The only code that calls OpenAI |
+| `services/nomenclature.py` | Valid HS 2022 and country codes |
+| `data/policy.json` | Countries, HS prefixes and keywords, editable without code changes |
+| `sync_sanctions.py` | Command that downloads the EU and OFAC lists |
+| `static/index.html` | Review page, no build step |
 
-## Data flow
+## Findings
 
-### `POST /shipments`
+Every check returns findings: a code, a severity (`block` or `review`), a source (`rule` or `ai`),
+a message and the action a person should take. The status follows from them:
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant API as routes.py
-    participant S as ShipmentService
-    participant D as DecisionEngine
-    participant M as Memory (product_memory)
-    participant AI as Classifier (OpenAI)
-    participant R as RiskEngine
-    participant DB as export_shipments
+- any `block` → **blocked**
+- any `review` → **review**
+- none → **approved**
 
-    C->>API: description, destination_country, counterparty_name
-    API->>S: create()
-    S->>D: classify_with_intelligence(description)
-    D->>M: find_memory(fingerprint)
-    alt hit AND (confidence >= 0.95 OR source == human_feedback)
-        M-->>D: hs_code, confidence (source = memory)
-        D->>M: record_hit (memory_hits += 1)
-    else miss or weak memory
-        D->>AI: classify_product(description)
-        AI-->>D: hs_code, confidence (source = ai)
-        D->>M: save_memory
-    end
-    D-->>S: hs_code, confidence, source
-    S->>R: evaluate_risk(destination_country, confidence)
-    R-->>S: status, blocked, reason
-    S->>DB: insert shipment
-    API-->>C: shipment record
-```
+All findings are collected, so a reviewer sees everything at once instead of only the first hit.
 
-### `POST /feedback`
+## Decisions
 
-The description is fingerprinted. An existing memory row is overwritten (or a new
-one created) with the given HS code, `confidence = 1.0`, `source = human_feedback`.
-Because human-feedback rows are always trusted by the decision engine, the next
-shipment with the same (case/whitespace-normalised) description skips the AI call.
+- **No confidence score.** The first version gave every AI answer a fixed 0.9 and approved it. A
+  model's own number is not a measurement either, so an unconfirmed product always goes to a human.
+- **Rules run twice.** Approval runs every rule again with the confirmed HS code and the current
+  sanctions list. A new finding must be acknowledged; a block cannot be overridden.
+- **AI codes never feed the rules.** Only a human-confirmed code is matched against HS prefixes. AI
+  concerns are shown as separate findings.
+- **Confirmation covers the product, not the shipment.** Destination, party, goods and end use are
+  checked every time. Dangerous or controlled products therefore need a review each time.
+- **Little data leaves the system.** OpenAI gets the product description only, never the customer or
+  the end use, and nothing at all for blocked shipments.
+- **Prompt injection has little to gain.** The worst a manipulated description can do is produce a
+  bad suggestion for a human to check. It cannot approve or remove a rule finding.
+- **Identical name blocks, similar name goes to review.** Only a person can separate a namesake from
+  a listed party.
+- **Exact-text product memory.** Similarity search could pass a confirmed code to another product.
 
-## Key decisions
+## Data
 
-- **Risk rules are separate from classification.** `evaluate_risk` is a pure function
-  with no I/O, so policy can be read and tested in isolation from the AI.
-- **Memory is keyed by an exact fingerprint**, not by similarity. This is cheap and
-  deterministic, but "electric motor" and "electric motors" are different keys.
-- **Memory trust threshold of 0.95.** AI results are stored with confidence 0.9, which
-  is below this threshold, so in practice AI results are recorded but not reused;
-  only human feedback (1.0) short-circuits the AI.
-- **Fail closed, not open.** With no `OPENAI_API_KEY`, on an API error, or when no
-  code can be parsed, the classifier returns `UNKNOWN` at 0.0. The risk engine always
-  sends `UNKNOWN` to review, and it is never written to memory, so the service stays
-  runnable offline without ever auto-approving a guess.
-- **Two screening layers.** Destination country (exact list) and counterparty
-  (fuzzy match: ≥ 0.90 blocks, ≥ 0.75 goes to review). Matching uses `difflib`
-  from the standard library, so screening adds no dependency.
-- **Schema via `create_all` at startup**, no migrations. Simple for a prototype;
-  schema changes require dropping tables.
-- **Async throughout** (FastAPI + async SQLAlchemy + asyncpg + `AsyncOpenAI`).
-
-## Testing approach
-
-`backend/tests/` runs without Postgres, network access, or an API key:
-the OpenAI client is replaced with mocks, and the database is in-memory SQLite
-(via `aiosqlite`). API tests use httpx's `ASGITransport` with the DB dependency
-overridden, so the Postgres-connecting startup hook never runs.
+`shipments` keeps the audit record: findings, AI output with the model name, sanctions list date,
+and who decided what and why. `products` holds confirmed products. Version 1 used the tables
+`export_shipments` and `product_memory`; they are neither read nor changed.
