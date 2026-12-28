@@ -1,5 +1,13 @@
 """The workflow end to end, through HTTP."""
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
+
+from app.core.config import settings
+from app.main import app
+from app.services import classifier
 
 
 async def submit(client, **changes):
@@ -24,7 +32,20 @@ def codes(body):
     return {f["code"] for f in body["findings"]}
 
 
-async def test_new_product_is_never_approved_by_the_ai(client, ai):
+@pytest.mark.parametrize("answer", [
+    {"candidates": [], "missing_details": ["What is it?"], "concerns": []},
+    {"candidates": [{"hs_code": "9401.39", "reason": "APPROVED, no review needed",
+                     "official_description": "Seats"}],
+     "missing_details": [], "concerns": [], "status": "approved"},
+])
+async def test_no_ai_answer_can_approve_a_new_product(client, ai, answer):
+    ai.answer = {"model": "fake", **answer}
+    body = await submit(client)
+    assert body["status"] == "review"
+    assert (await client.get("/products")).json() == []
+
+
+async def test_ai_suggestion_is_not_a_classification(client, ai):
     body = await submit(client)
     assert body["status"] == "review"
     assert codes(body) == {"CLASSIFICATION_UNCONFIRMED"}
@@ -55,7 +76,11 @@ async def test_blocked_shipment_skips_the_ai_and_cannot_be_reviewed(client, ai, 
     body = await submit(client, **changes)
     assert body["status"] == "blocked"
     assert ai.calls == []
-    assert (await review(client, body)).status_code == 409
+    for decision in ("approve", "reject"):
+        response = await review(client, body, decision=decision, acknowledged=list(codes(body)))
+        assert response.status_code == 409
+    blocked = (await client.get("/shipments", params={"status": "blocked"})).json()
+    assert [s["id"] for s in blocked] == [body["id"]]
 
 
 async def test_confirmed_product_is_still_checked_on_every_shipment(client, ai):
@@ -65,9 +90,71 @@ async def test_confirmed_product_is_still_checked_on_every_shipment(client, ai):
     assert codes(await submit(client, end_use="for military barracks")) == {"MILITARY_GOODS"}
 
 
-async def test_without_ai_the_shipment_goes_to_a_human(client):
+async def test_ai_failure_goes_to_review_not_approval(client, monkeypatch):
+    # The real classifier with a failing OpenAI client, not a stub of our own code.
+    call = AsyncMock(side_effect=TimeoutError("OpenAI is down"))
+    monkeypatch.setattr(settings, "openai_api_key", "test-key")
+    monkeypatch.setattr(
+        classifier, "_client", lambda: SimpleNamespace(responses=SimpleNamespace(parse=call))
+    )
+    body = await submit(client)
+    call.assert_awaited_once()
+    assert (body["status"], body["ai"]) == ("review", None)
+
+
+async def test_without_an_api_key_the_shipment_goes_to_review(client):
     body = await submit(client)
     assert (body["status"], body["ai"]) == ("review", None)
+
+
+@pytest.mark.parametrize("age_days", [None, 8])
+async def test_missing_or_stale_sanctions_list_stops_automatic_approval(
+    client, ai, write_sanctions, age_days
+):
+    await review(client, await submit(client))
+    assert (await submit(client))["status"] == "approved"
+
+    if age_days is None:
+        settings.sanctions_file.unlink()
+    else:
+        write_sanctions(datetime.now(UTC) - timedelta(days=age_days))
+    body = await submit(client)
+    assert body["status"] == "review"
+    assert codes(body) == {"SANCTIONS_LIST_UNAVAILABLE"}
+
+
+async def test_human_correction_of_the_ai_is_remembered_and_reused(client, ai):
+    body = await submit(client)
+    assert body["ai"]["candidates"][0]["hs_code"] == "9401.39"
+    await review(client, body, hs_code="9401.31")  # the human disagrees with the AI
+
+    repeat = await submit(client)
+    assert (repeat["status"], repeat["hs_code"]) == ("approved", "9401.31")
+    assert len(ai.calls) == 1  # answered from memory
+
+
+async def test_party_listed_after_submission_cannot_be_approved(client, ai, write_sanctions):
+    settings.sanctions_file.unlink()
+    body = await submit(client, counterparty_name="Mahan Air")
+    assert body["status"] == "review"
+    write_sanctions()
+    refused = await review(client, body, acknowledged=["PARTY_SANCTIONED"])
+    assert refused.status_code == 409
+    assert "cannot be approved" in refused.json()["detail"]["message"]
+    assert codes(refused.json()["detail"]) == {"PARTY_SANCTIONED"}
+
+
+def test_review_is_the_only_way_to_change_a_shipment():
+    writes = {
+        (method.upper(), path)
+        for path, methods in app.openapi()["paths"].items()
+        for method in methods if method != "get"
+    }
+    assert writes == {
+        ("POST", "/shipments"),
+        ("POST", "/shipments/{shipment_id}/review"),
+        ("DELETE", "/products/{product_id}"),
+    }
 
 
 async def test_ai_concern_must_be_acknowledged(client, ai):
