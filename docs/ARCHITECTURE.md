@@ -14,7 +14,7 @@ and has no path to an approval.
 | `services/classifier.py` | The only code that calls OpenAI |
 | `services/nomenclature.py` | Valid HS 2022 and country codes |
 | `data/policy.json` | Countries, HS prefixes and keywords, editable without code changes |
-| `sync_sanctions.py` | Command that downloads the EU and OFAC lists |
+| `sync_sanctions.py` | Command that downloads the EU and OFAC lists ([sources](DATA_SOURCES.md)) |
 | `static/index.html` | Review page, no build step |
 
 ## Findings
@@ -45,6 +45,8 @@ All findings are collected, so a reviewer sees everything at once instead of onl
 - **Identical name blocks, similar name goes to review.** Only a person can separate a namesake from
   a listed party.
 - **Exact-text product memory.** Similarity search could pass a confirmed code to another product.
+- **Corrections are remembered, not learned.** The code a human confirms is stored and reused for the
+  same description. The AI model itself does not change, and similar products do not benefit.
 
 ## Data
 
