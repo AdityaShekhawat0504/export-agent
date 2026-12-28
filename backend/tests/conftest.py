@@ -1,37 +1,79 @@
-"""Shared fixtures.
-
-Tests never touch Postgres or OpenAI:
-- the DB is an in-memory SQLite database (via aiosqlite), created fresh per test;
-- OPENAI_API_KEY is removed so nothing can reach the network by accident;
-  tests that exercise the OpenAI path patch the client explicitly.
-"""
+"""Tests never touch Postgres, OpenAI or the real sanctions lists."""
+import json
+from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from app.core.database import Base
+from app.core.config import settings
+from app.core.database import Base, get_db
+from app.main import app
+from app.services import classifier
+
+
+@pytest.fixture
+def write_sanctions(tmp_path, monkeypatch):
+    path = tmp_path / "sanctions.json"
+    monkeypatch.setattr(settings, "sanctions_file", path)
+
+    def write(downloaded_at=None):
+        path.write_text(json.dumps({
+            "downloaded_at": (downloaded_at or datetime.now(UTC)).isoformat(),
+            "names": {
+                "OFAC": ["MAHAN AIR", "ISLAMIC REPUBLIC OF IRAN SHIPPING LINES"],
+                "EU": ["АО Рособоронэкспорт"],
+            },
+        }), encoding="utf-8")
+
+    return write
 
 
 @pytest.fixture(autouse=True)
-def no_openai_key(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+def safe_defaults(write_sanctions, monkeypatch):
+    write_sanctions()
+    monkeypatch.setattr(settings, "openai_api_key", "")
 
 
 @pytest.fixture
-async def session_factory():
-    engine = create_async_engine(
-        "sqlite+aiosqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+def ai(monkeypatch):
+    """Replace the AI. Edit `ai.answer` to change it; `ai.calls` records the input."""
+
+    class FakeAI:
+        def __init__(self):
+            self.calls = []
+            self.answer = {
+                "model": "fake",
+                "candidates": [
+                    {"hs_code": "9401.39", "reason": "r", "official_description": "Seats"}
+                ],
+                "missing_details": [],
+                "concerns": [],
+            }
+
+        async def classify(self, description):
+            self.calls.append(description)
+            return self.answer
+
+    fake = FakeAI()
+    monkeypatch.setattr(classifier, "classify", fake.classify)
+    return fake
+
+
+@pytest.fixture
+async def client():
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    yield async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def override():
+        async with sessions() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
     await engine.dispose()
-
-
-@pytest.fixture
-async def db(session_factory):
-    async with session_factory() as session:
-        yield session

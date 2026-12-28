@@ -1,0 +1,83 @@
+{
+  "_about": "Compliance policy as data. Illustrative and deliberately cautious, NOT legal advice: a compliance officer must own and update this file.",
+  "reviewed_on": "2026-12-28",
+  "sources": [
+    "Arms embargo destinations: IHK Ulm, 'Embargos', as of 2026-02-12",
+    "Catch-all controls on unlisted goods: Regulation (EU) 2021/821, Articles 4 and 5",
+    "HS prefixes are an indicative shortlist, not the official dual-use correlation table"
+  ],
+  "destinations": {
+    "blocked": ["CU", "IR", "KP"],
+    "review": {
+      "AF": "Sanctions regime in force.",
+      "BY": "Broad sectoral sanctions and arms embargo.",
+      "CD": "Arms embargo.",
+      "CF": "Arms embargo.",
+      "IQ": "Arms embargo.",
+      "LB": "Arms embargo.",
+      "LY": "Arms embargo.",
+      "MM": "Arms embargo and dual-use restrictions.",
+      "RU": "Broad sectoral sanctions and arms embargo; many ordinary industrial goods are prohibited.",
+      "SD": "Arms embargo.",
+      "SO": "Arms restrictions.",
+      "SS": "Arms embargo.",
+      "SY": "Most economic sanctions were lifted in 2025, but targeted restrictions and export controls remain.",
+      "UA": "Occupied regions (Crimea, Donetsk, Luhansk, Kherson, Zaporizhzhia) are restricted; a country code cannot show the region.",
+      "VE": "Arms embargo and restrictions on repression equipment.",
+      "YE": "Arms embargo on listed groups.",
+      "ZW": "Arms embargo."
+    },
+    "arms_embargo": ["AM", "AZ", "BY", "CD", "CF", "CN", "IQ", "IR", "KP", "LB", "LY", "MM", "RU", "SD", "SS", "SY", "VE", "ZW"]
+  },
+  "goods": [
+    {
+      "code": "MILITARY_GOODS",
+      "title": "Possible military goods or military end use",
+      "action": "Check the military list and obtain an export licence and end-use certificate.",
+      "hs_prefixes": ["93", "8710", "8906.10"],
+      "keywords": ["milit*", "weapon*", "ammunition", "firearm*", "rifle*", "pistol*", "missile*", "warhead*", "grenade*", "torpedo*", "howitzer*", "armed forces", "defence ministry", "ministry of defence", "body armour", "body armor"]
+    },
+    {
+      "code": "NUCLEAR_RADIOACTIVE",
+      "title": "Possible nuclear or radioactive goods",
+      "action": "Stop until the radiation-safety officer and export-control authority have been consulted.",
+      "hs_prefixes": ["2612", "2844", "2845", "8401", "8421.19", "8543.10"],
+      "keywords": ["nuclear", "uranium", "plutonium", "thorium", "radioactive", "isotope*", "gas centrifuge*", "enrichment"]
+    },
+    {
+      "code": "CHEMICAL_BIOLOGICAL",
+      "title": "Chemical or biological goods",
+      "action": "Check the CAS number and safety data sheet against dual-use Annex I (category 1C) and chemical weapons schedules.",
+      "hs_prefixes": ["28", "29", "3002.49", "38"],
+      "keywords": ["nerve agent*", "pathogen*", "toxin*", "chemical weapon*", "biological weapon*", "cyanide", "precursor*"]
+    },
+    {
+      "code": "DANGEROUS_GOODS",
+      "title": "Dangerous goods for transport",
+      "action": "Have a trained dangerous-goods person confirm the UN number, packing, labels and carrier acceptance.",
+      "hs_prefixes": ["2710", "2711", "3208", "3604", "3605", "36", "3808", "8506", "8507"],
+      "keywords": ["lithium", "explosive*", "firework*", "detonator*", "flammable", "corrosive", "toxic", "aerosol*", "compressed gas", "peroxide*"]
+    },
+    {
+      "code": "DUAL_USE",
+      "title": "Possible dual-use goods",
+      "action": "Compare the technical data sheet with dual-use Annex I and record the result.",
+      "hs_prefixes": ["6815", "8414.10", "8456", "8457", "8458", "8486", "8526", "8542", "88", "9005", "9013", "9014"],
+      "keywords": ["dual use", "drone*", "unmanned aerial", "night vision", "thermal imag*", "encrypt*", "carbon fibre", "carbon fiber", "maraging", "vibration test*", "radar*", "jammer*", "gyroscope*", "accelerometer*"]
+    },
+    {
+      "code": "SURVEILLANCE",
+      "title": "Possible surveillance or repression use",
+      "action": "Assess human-rights risk and the need for a licence (Article 5 of Regulation 2021/821).",
+      "hs_prefixes": [],
+      "keywords": ["surveillance", "interception", "spyware", "facial recognition", "riot control", "tear gas"]
+    },
+    {
+      "code": "PROTECTED_GOODS",
+      "title": "Wildlife, cultural goods or waste",
+      "action": "Check the CITES, cultural-goods or waste-shipment permit requirement.",
+      "hs_prefixes": ["0106", "0507", "3825", "3915", "97"],
+      "keywords": ["ivory", "antique*", "archaeological", "taxidermy", "scrap", "hazardous waste"]
+    }
+  ]
+}

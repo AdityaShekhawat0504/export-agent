@@ -1,63 +1,86 @@
-"""Denied-party screening of the shipment's counterparty.
+"""Screen a counterparty name against the official EU and OFAC sanctions lists.
 
-Names are normalised (case, punctuation, legal forms such as GmbH or LLC are
-removed) and compared with fuzzy matching, so "Mahan Air Co." still hits
-"MAHAN AIR". A strong match blocks the shipment; a near match goes to review.
-
-DENIED_PARTIES is a small illustrative sample of entities from public sanctions
-lists. A production system would load the full EU consolidated list and the
-OFAC SDN list instead (set DENIED_PARTIES_FILE to a text file, one name per line).
+The lists are downloaded by `python -m app.sync_sanctions`. An identical name
+(ignoring case, accents, punctuation and legal form) blocks; a similar one goes to a
+human, because only a person can tell a namesake from a listed party.
 """
-
-import os
+import json
 import re
-from difflib import SequenceMatcher
+import unicodedata
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from pathlib import Path
 
-DENIED_PARTIES = [
-    "Islamic Republic of Iran Shipping Lines",
-    "Mahan Air",
-    "Rosoboronexport",
-    "Korea Mining Development Trading Corporation",
-    "Tidewater Middle East Co",
-]
+from rapidfuzz import fuzz, process
 
-BLOCK_THRESHOLD = 0.90
-REVIEW_THRESHOLD = 0.75
+from app.core.config import settings
 
-LEGAL_FORMS = {
-    "gmbh", "ag", "kg", "co", "corp", "corporation", "company", "inc", "ltd",
-    "llc", "plc", "sa", "srl", "bv", "nv", "jsc", "ojsc", "pjsc", "ooo", "the",
-}
+SIMILARITY_THRESHOLD = 88  # 0..100
+
+LEGAL_FORMS = frozenset(
+    "gmbh ag kg co corp corporation company inc ltd limited llc plc sa srl bv nv jsc ojsc pjsc "
+    "cjsc ooo oao zao pao ao ао оао зао пао ооо the".split()
+)
 
 
 def normalise(name: str) -> str:
-    words = re.sub(r"[^a-z0-9 ]", " ", (name or "").lower()).split()
+    decomposed = unicodedata.normalize("NFKD", name.casefold())
+    letters = "".join(c for c in decomposed if not unicodedata.combining(c))
+    words = re.sub(r"[^\w]|_", " ", letters).split()
     return " ".join(w for w in words if w not in LEGAL_FORMS)
 
 
-def load_denied_parties() -> list[str]:
-    path = os.getenv("DENIED_PARTIES_FILE")
-    if path and os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            return [line.strip() for line in f if line.strip()]
-    return DENIED_PARTIES
+@dataclass(frozen=True)
+class SanctionsList:
+    downloaded_at: datetime
+    entries: dict[str, str]  # normalised name -> "Listed name (SOURCE)"
+
+    @property
+    def is_stale(self) -> bool:
+        max_age = timedelta(days=settings.sanctions_max_age_days)
+        return datetime.now(UTC) - self.downloaded_at > max_age
 
 
-def screen_party(name: str, denied: list[str] | None = None):
-    """Return the best match as {"match": listed_name, "score": 0..1}, or None."""
-    candidate = normalise(name)
-    if not candidate:
+@dataclass(frozen=True)
+class Match:
+    listed: str
+    exact: bool
+
+
+@lru_cache(maxsize=1)
+def _load(path: Path, mtime_ns: int) -> SanctionsList:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    entries: dict[str, str] = {}
+    for source, names in data["names"].items():
+        for name in names:
+            if key := normalise(name):
+                entries.setdefault(key, f"{name} ({source})")
+    return SanctionsList(datetime.fromisoformat(data["downloaded_at"]), entries)
+
+
+def load_sanctions() -> SanctionsList | None:
+    """The current list, re-read when the file changes. None if never downloaded."""
+    path = settings.sanctions_file
+    if not path.exists():
         return None
+    return _load(path, path.stat().st_mtime_ns)
 
-    best = None
-    for listed in denied if denied is not None else load_denied_parties():
-        target = normalise(listed)
-        if not target:
-            continue
-        score = SequenceMatcher(None, candidate, target).ratio()
-        if score > (best["score"] if best else 0):
-            best = {"match": listed, "score": round(score, 2)}
 
-    if best and best["score"] >= REVIEW_THRESHOLD:
-        return best
-    return None
+def _similarity(a: str, b: str, *, score_cutoff: float | None = None) -> float:
+    """Word order is ignored; a multi-word name fully contained in the other one counts."""
+    words_a, words_b = set(a.split()), set(b.split())
+    shorter = min(words_a, words_b, key=len)
+    if len(shorter) >= 2 and shorter == words_a & words_b:
+        return 100.0
+    return fuzz.token_sort_ratio(a, b, score_cutoff=score_cutoff)
+
+
+def screen(name: str, sanctions: SanctionsList) -> Match | None:
+    key = normalise(name)
+    if key in sanctions.entries:
+        return Match(sanctions.entries[key], exact=True)
+    best = process.extractOne(
+        key, sanctions.entries.keys(), scorer=_similarity, score_cutoff=SIMILARITY_THRESHOLD
+    )
+    return Match(sanctions.entries[best[0]], exact=False) if best else None
