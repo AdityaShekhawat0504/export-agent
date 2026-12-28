@@ -43,6 +43,7 @@ def health():
             "names": len(sanctions.entries),
             "downloaded_at": sanctions.downloaded_at,
             "stale": sanctions.is_stale,
+            "sources": sanctions.sources,
         } if sanctions else None,
     }
 

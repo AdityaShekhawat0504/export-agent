@@ -35,6 +35,7 @@ def normalise(name: str) -> str:
 class SanctionsList:
     downloaded_at: datetime
     entries: dict[str, str]  # normalised name -> "Listed name (SOURCE)"
+    sources: dict[str, dict]  # per publisher: url, published, number of names
 
     @property
     def is_stale(self) -> bool:
@@ -56,7 +57,9 @@ def _load(path: Path, mtime_ns: int) -> SanctionsList:
         for name in names:
             if key := normalise(name):
                 entries.setdefault(key, f"{name} ({source})")
-    return SanctionsList(datetime.fromisoformat(data["downloaded_at"]), entries)
+    return SanctionsList(
+        datetime.fromisoformat(data["downloaded_at"]), entries, data.get("sources", {})
+    )
 
 
 def load_sanctions() -> SanctionsList | None:
