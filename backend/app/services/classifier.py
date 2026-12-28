@@ -90,6 +90,9 @@ async def classify(description: str) -> dict | None:
 
     return {
         "model": settings.openai_model,
+        "tokens": {
+            "input": response.usage.input_tokens, "output": response.usage.output_tokens,
+        } if response.usage else None,
         "candidates": candidates,
         "missing_details": parsed.missing_details,
         "concerns": [c.model_dump() for c in parsed.concerns],

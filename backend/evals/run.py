@@ -1,4 +1,7 @@
-"""Measure the AI suggestions: python -m evals.run [model ...]   (uses your OpenAI key)"""
+"""Sanity check of the AI suggestions: python -m evals.run [model ...]
+
+Uses your OpenAI key. 22 + 8 products are far too few for a benchmark; see README.
+"""
 import asyncio
 import json
 import sys
@@ -47,6 +50,10 @@ async def evaluate(model: str) -> None:
     n = len(goods)
     print(f"  6-digit top-1 {top1}/{n} | in top-3 {top3}/{n} | heading (4-digit) {heading}/{n}")
     print(f"  risky goods flagged {caught}/{len(risky)} | false alarms {false_alarms}/{n - 1}")
+    tokens = [ai["tokens"] for _, ai in goods + risky if ai and ai["tokens"]]
+    if tokens:
+        mean_in, mean_out = (sum(t[k] for t in tokens) / len(tokens) for k in ("input", "output"))
+        print(f"  mean tokens per product: {mean_in:.0f} in, {mean_out:.0f} out")
     print(f"  failed calls {failed}")
 
 

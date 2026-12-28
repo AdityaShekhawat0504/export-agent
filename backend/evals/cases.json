@@ -1,5 +1,5 @@
 {
-  "_about": "Small hand-written set, not customs rulings. Everyday goods with a clear 6-digit code, so accuracy here is an upper bound. `concern` lists the categories that count as correct; empty means nothing should be flagged.",
+  "_about": "Small sanity check, not a benchmark. The labels were written for this project and not checked by a customs expert. Everyday goods with a clear 6-digit code, so accuracy here is an upper bound. `concern` lists the categories that count as correct; empty means nothing should be flagged.",
   "classification": [
     {"description": "Rechargeable lithium-ion battery pack, 48 V, for e-bikes", "hs_code": "8507.60"},
     {"description": "Fresh apples, Gala variety, in cartons", "hs_code": "0808.10"},
