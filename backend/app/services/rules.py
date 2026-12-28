@@ -13,7 +13,7 @@ from app.services.screening import SanctionsList, normalise, screen
 POLICY = json.loads((DATA_DIR / "policy.json").read_text(encoding="utf-8"))
 
 
-def _finding(code: str, severity: str, message: str, action: str) -> Finding:
+def _finding(*, code: str, severity: str, message: str, action: str) -> Finding:
     return Finding(code=code, severity=severity, message=message, action=action)
 
 
@@ -21,14 +21,17 @@ def check_destination(country: str) -> list[Finding]:
     destinations = POLICY["destinations"]
     if country in destinations["blocked"]:
         return [_finding(
-            "DESTINATION_BLOCKED", "block",
-            f"{country} is an embargoed destination in this policy.",
-            "Do not ship. Any exception needs a licence and is handled outside this tool.",
+            code="DESTINATION_BLOCKED",
+            severity="block",
+            message=f"{country} is an embargoed destination in this policy.",
+            action="Do not ship. Any exception needs a licence and is handled outside this tool.",
         )]
     if reason := destinations["review"].get(country):
         return [_finding(
-            "DESTINATION_HIGH_RISK", "review", f"{country}: {reason}",
-            "Check the current sanctions regime for these goods, the exact delivery address "
+            code="DESTINATION_HIGH_RISK",
+            severity="review",
+            message=f"{country}: {reason}",
+            action="Check the current sanctions regime for these goods, the exact delivery address "
             "and the risk of re-export.",
         )]
     return []
@@ -38,8 +41,10 @@ def check_party(name: str, sanctions: SanctionsList | None) -> list[Finding]:
     if sanctions is None or sanctions.is_stale:
         state = "has not been downloaded" if sanctions is None else "is out of date"
         findings = [_finding(
-            "SANCTIONS_LIST_UNAVAILABLE", "review", f"The sanctions list {state}.",
-            "Run `python -m app.sync_sanctions`, or screen the party manually.",
+            code="SANCTIONS_LIST_UNAVAILABLE",
+            severity="review",
+            message=f"The sanctions list {state}.",
+            action="Run `python -m app.sync_sanctions`, or screen the party manually.",
         )]
         if sanctions is None:
             return findings
@@ -48,20 +53,26 @@ def check_party(name: str, sanctions: SanctionsList | None) -> list[Finding]:
 
     if not normalise(name):
         return [*findings, _finding(
-            "PARTY_NOT_SCREENABLE", "review", "The counterparty name has no usable words.",
-            "Get the full legal name and screen it manually.",
+            code="PARTY_NOT_SCREENABLE",
+            severity="review",
+            message="The counterparty name has no usable words.",
+            action="Get the full legal name and screen it manually.",
         )]
 
     match = screen(name, sanctions)
     if match and match.exact:
         findings.append(_finding(
-            "PARTY_SANCTIONED", "block", f"Counterparty matches {match.listed}.",
-            "Do not ship. Escalate to the compliance officer.",
+            code="PARTY_SANCTIONED",
+            severity="block",
+            message=f"Counterparty matches {match.listed}.",
+            action="Do not ship. Escalate to the compliance officer.",
         ))
     elif match:
         findings.append(_finding(
-            "PARTY_POSSIBLE_MATCH", "review", f"Counterparty resembles {match.listed}.",
-            "Compare address, registration number and owners to rule out the listed party.",
+            code="PARTY_POSSIBLE_MATCH",
+            severity="review",
+            message=f"Counterparty resembles {match.listed}.",
+            action="Compare address, registration number and owners to rule out the listed party.",
         ))
     return findings
 
@@ -79,6 +90,7 @@ def _keyword_pattern(keywords: tuple[str, ...]) -> re.Pattern:
 
 
 def check_goods(
+    *,
     description: str,
     end_use: str | None,
     country: str,
@@ -99,7 +111,10 @@ def check_goods(
             continue
 
         findings.append(_finding(
-            rule["code"], "review", f"{rule['title']}: {' and '.join(reasons)}.", rule["action"],
+            code=rule["code"],
+            severity="review",
+            message=f"{rule['title']}: {' and '.join(reasons)}.",
+            action=rule["action"],
         ))
         if (
             rule["code"] == "MILITARY_GOODS"
@@ -108,16 +123,19 @@ def check_goods(
             # A confirmed military code is certain enough to block; a keyword is not.
             by_code = bool(hs_code and hs_code.startswith(tuple(rule["hs_prefixes"])))
             findings.append(_finding(
-                "ARMS_EMBARGO", "block" if by_code else "review",
-                f"{country} is under an arms embargo.",
-                "Do not ship military goods. Unlisted goods for a military end use need a "
+                code="ARMS_EMBARGO",
+                severity="block" if by_code else "review",
+                message=f"{country} is under an arms embargo.",
+                action="Do not ship military goods. Unlisted goods for a military end use need a "
                 "licence (Article 4 of Regulation 2021/821).",
             ))
 
     if export_controlled:
         findings.append(_finding(
-            "PRODUCT_CONTROLLED", "review", "A reviewer marked this product as export-controlled.",
-            "Confirm that a valid licence covers this destination, customer and quantity.",
+            code="PRODUCT_CONTROLLED",
+            severity="review",
+            message="A reviewer marked this product as export-controlled.",
+            action="Confirm that a valid licence covers this destination, customer and quantity.",
         ))
     return findings
 

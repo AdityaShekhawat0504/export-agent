@@ -5,10 +5,13 @@ import pytest
 from app.services import rules
 from app.services.nomenclature import COUNTRIES, hs_description
 from app.services.screening import load_sanctions, normalise
+from app.sync_sanctions import parse_ofac
 
 
 def goods(description, *, end_use=None, country="DE", **kwargs):
-    findings = rules.check_goods(description, end_use, country, **kwargs)
+    findings = rules.check_goods(
+        description=description, end_use=end_use, country=country, **kwargs
+    )
     return {f.code: f.severity for f in findings}
 
 
@@ -90,6 +93,16 @@ def test_end_use_is_checked_too():
 def test_confirmed_military_code_to_an_embargoed_country_blocks():
     assert goods("Item 7", country="CN", hs_code="9303.30")["ARMS_EMBARGO"] == "block"
     assert goods("Item 7", country="DE", hs_code="9303.30") == {"MILITARY_GOODS": "review"}
+
+
+def test_functions_with_swappable_text_arguments_refuse_positional_calls():
+    # A swapped end use and country would silently skip the arms-embargo check.
+    with pytest.raises(TypeError, match="positional"):
+        rules.check_goods("Seat heater", "military vehicles", "RU")
+    with pytest.raises(TypeError, match="positional"):
+        rules._finding("CODE", "review", "message", "action")
+    with pytest.raises(TypeError, match="positional"):
+        parse_ofac("sdn", "alt")
 
 
 def test_hs_table():

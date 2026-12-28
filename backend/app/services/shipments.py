@@ -73,7 +73,9 @@ async def submit(data: ShipmentCreate, db) -> Shipment:
     ai = None
 
     findings += rules.check_goods(
-        data.description, data.end_use, data.destination_country,
+        description=data.description,
+        end_use=data.end_use,
+        country=data.destination_country,
         hs_code=product.hs_code if product else None,
         export_controlled=product.export_controlled if product else False,
     )
@@ -104,8 +106,11 @@ async def review(shipment: Shipment, data: ReviewRequest, db) -> Shipment:
         # neither a reviewer nor a wrong AI suggestion can get past a block.
         findings, list_date = await _check_destination_and_party(shipment)
         findings += rules.check_goods(
-            shipment.description, shipment.end_use, shipment.destination_country,
-            hs_code=data.hs_code, export_controlled=data.export_controlled,
+            description=shipment.description,
+            end_use=shipment.end_use,
+            country=shipment.destination_country,
+            hs_code=data.hs_code,
+            export_controlled=data.export_controlled,
         )
         findings += _ai_concerns(shipment.ai)
 

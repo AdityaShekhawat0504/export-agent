@@ -101,7 +101,7 @@ repository. Links, publishers, terms and dates: [docs/DATA_SOURCES.md](docs/DATA
 
 ## Tests
 
-`make test` runs Ruff and 66 tests, without network, database server or API key. They cover each
+`make test` runs Ruff and 67 tests, without network, database server or API key. They cover each
 promise above, for example that no AI answer can approve a new product, that a blocked shipment
 cannot be reviewed, that an AI failure or an old sanctions list leads to review, and that a human
 correction is reused.

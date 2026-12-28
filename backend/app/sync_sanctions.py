@@ -23,7 +23,7 @@ EU_URL = (
 MIN_NAMES = 5_000  # each source has far more; fewer means a broken download
 
 
-def parse_ofac(sdn_csv: str, alt_csv: str) -> set[str]:
+def parse_ofac(*, sdn_csv: str, alt_csv: str) -> set[str]:
     """Primary names and aliases. Ships and aircraft are not counterparties."""
     names, skipped = set(), set()
     for row in csv.reader(io.StringIO(sdn_csv)):
@@ -55,7 +55,7 @@ def main() -> None:
             return response
 
         sdn = get(f"{OFAC}/SDN.CSV")
-        ofac_names = parse_ofac(sdn.text, get(f"{OFAC}/ALT.CSV").text)
+        ofac_names = parse_ofac(sdn_csv=sdn.text, alt_csv=get(f"{OFAC}/ALT.CSV").text)
         eu_names, eu_published = parse_eu(get(EU_URL).text)
 
     names = {"OFAC": ofac_names, "EU": eu_names}
