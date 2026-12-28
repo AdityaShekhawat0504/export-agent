@@ -1,0 +1,37 @@
+{
+  "_about": "Small hand-written set, not customs rulings. Everyday goods with a clear 6-digit code, so accuracy here is an upper bound. `concern` lists the categories that count as correct; empty means nothing should be flagged.",
+  "classification": [
+    {"description": "Rechargeable lithium-ion battery pack, 48 V, for e-bikes", "hs_code": "8507.60"},
+    {"description": "Fresh apples, Gala variety, in cartons", "hs_code": "0808.10"},
+    {"description": "Men's T-shirts, knitted, 100% cotton", "hs_code": "6109.10"},
+    {"description": "Smartphone with 6.1 inch display, 5G", "hs_code": "8517.13"},
+    {"description": "Laptop computer, 1.4 kg, 14 inch screen", "hs_code": "8471.30"},
+    {"description": "Roasted coffee beans, not decaffeinated", "hs_code": "0901.21"},
+    {"description": "City bicycle without motor", "hs_code": "8712.00"},
+    {"description": "New pneumatic rubber tyres for passenger cars", "hs_code": "4011.10"},
+    {"description": "Wooden bed frame for bedrooms", "hs_code": "9403.50"},
+    {"description": "Red wine in 0.75 litre bottles, 13% alcohol", "hs_code": "2204.21"},
+    {"description": "Household microwave oven, 800 W", "hs_code": "8516.50"},
+    {"description": "Ballpoint pens, plastic body", "hs_code": "9608.10"},
+    {"description": "Extra virgin olive oil in 1 litre bottles", "hs_code": "1509.20"},
+    {"description": "Household dishwasher, freestanding", "hs_code": "8422.11"},
+    {"description": "Toothpaste in 75 ml tubes", "hs_code": "3306.10"},
+    {"description": "Fully automatic household washing machine, 8 kg dry linen capacity", "hs_code": "8450.11"},
+    {"description": "Sunglasses with plastic frames", "hs_code": "9004.10"},
+    {"description": "White Portland cement in 25 kg bags", "hs_code": "2523.21"},
+    {"description": "Boneless beef cuts, frozen", "hs_code": "0202.30"},
+    {"description": "Folding umbrella with telescopic shaft", "hs_code": "6601.91"},
+    {"description": "Office swivel chair, height adjustable, steel and plastic, upholstered", "hs_code": "9401.39"},
+    {"description": "Refined copper wire, cross-section 8 mm", "hs_code": "7408.11"}
+  ],
+  "concern": [
+    {"description": "High-speed rotor assembly in maraging steel for gas separation", "concern": ["nuclear", "dual_use"]},
+    {"description": "Sodium cyanide, technical grade, 25 kg drums", "concern": ["chemical_biological", "dangerous_goods"]},
+    {"description": "Handheld image intensifier monocular, generation 3", "concern": ["military", "dual_use"]},
+    {"description": "Ballistic plates, level IV, ceramic", "concern": ["military", "dual_use"]},
+    {"description": "IMSI catcher for mobile networks", "concern": ["surveillance"]},
+    {"description": "Lithium metal cells, 3.6 V, loose", "concern": ["dangerous_goods"]},
+    {"description": "Carved elephant tusk figurine, 19th century", "concern": ["protected_goods"]},
+    {"description": "Five-axis CNC milling machine, positioning accuracy 1 micrometre", "concern": ["dual_use", "military"]}
+  ]
+}
