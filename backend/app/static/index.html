@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export Compliance Agent</title>
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f5f6f4, #161a19); --card: light-dark(#fff, #1f2523);
+    --ink: light-dark(#1b2422, #e6ebe8); --muted: light-dark(#5b6864, #9aa8a3);
+    --line: light-dark(#d9dedb, #35403c); --accent: light-dark(#0b6157, #63c5b5);
+    --ok: light-dark(#1c6b3a, #7fd09b); --warn: light-dark(#8a5200, #f0b860); --bad: light-dark(#a3271f, #f2958d); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  header, main { max-width: 1120px; margin: auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; justify-content: space-between; }
+  main { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); } }
+  h1 { font-size: 20px; margin: 0; } h2 { font-size: 16px; margin: 0 0 12px; } h3 { font-size: 14px; margin: 16px 0 6px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  label { display: block; margin-bottom: 10px; }
+  label.inline { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 8px; }
+  label.inline input { width: auto; margin-top: 4px; }
+  input, textarea { width: 100%; padding: 8px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--card); }
+  button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: wait; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .between { justify-content: space-between; }
+  .title { font-weight: 600; overflow-wrap: anywhere; }
+  .approved { color: var(--ok); } .review { color: var(--warn); } .blocked, .rejected, .error { color: var(--bad); }
+  .status { font-weight: 600; text-transform: capitalize; }
+  .candidate { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+  ul { padding-left: 18px; margin: 6px 0; }
+  fieldset { border: 0; padding: 0; margin: 0 0 10px; } legend { padding: 0; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<header><h1>Export Compliance Agent</h1><span id="health" class="muted" role="status"></span></header>
+<main>
+  <form id="new" class="card">
+    <h2>New shipment</h2>
+    <label>Product description<textarea name="description" rows="3" required maxlength="2000"></textarea></label>
+    <label>Destination (country code)<input name="destination_country" required pattern="[A-Za-z]{2}" maxlength="2" placeholder="DE"></label>
+    <label>Counterparty<input name="counterparty_name" required maxlength="300"></label>
+    <label>End use (optional)<input name="end_use" maxlength="1000"></label>
+    <button class="primary">Check shipment</button>
+    <p id="new-message" class="error" role="alert"></p>
+  </form>
+  <section>
+    <nav class="row" id="tabs" style="margin-bottom:12px"></nav>
+    <div id="list" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+// Everything from the API is inserted as text, never as HTML.
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+
+async function api(path, method = "GET", body) {
+  const response = await fetch(path, {
+    method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body),
+  });
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+  const detail = data.detail;
+  const message = Array.isArray(detail)
+    ? detail.map(d => `${d.loc.slice(1).join(" ")}: ${d.msg}`).join("; ")
+    : detail?.message ?? detail ?? "The server could not process this request.";
+  throw Object.assign(new Error(message), { findings: detail?.findings });
+}
+
+const TABS = { review: "To review", approved: "Approved", blocked: "Blocked", rejected: "Rejected", products: "Confirmed products" };
+const list = document.getElementById("list");
+let tab = "review";
+
+const findingText = f => el("span", {},
+  el("strong", { className: f.severity === "block" ? "blocked" : "" }, f.message),
+  f.source === "ai" ? " (AI)" : "", el("br"), el("span", { className: "muted" }, f.action));
+
+function reviewForm(shipment) {
+  const form = el("form");
+  const code = el("input", { name: "hs_code", placeholder: "8507.60", pattern: "\\d{4}\\.\\d{2}", value: shipment.hs_code ?? "" });
+  const checks = el("div"), message = el("p", { className: "error" });
+  message.setAttribute("role", "alert");
+
+  // The code itself is confirmed in the field below, so it needs no checkbox.
+  const showFindings = findings => checks.replaceChildren(
+    ...findings.filter(f => f.code !== "CLASSIFICATION_UNCONFIRMED").map(f => f.severity === "block"
+      ? el("p", {}, findingText(f))
+      : el("label", { className: "inline" }, el("input", { type: "checkbox", name: "ack", value: f.code }), findingText(f))));
+  showFindings(shipment.findings);
+
+  const ai = shipment.ai;
+  const suggestions = (ai?.candidates ?? []).map(c => el("button", {
+    type: "button", className: "candidate", onclick: () => { code.value = c.hs_code; },
+  }, el("strong", {}, c.hs_code), ` ${c.official_description}`, el("br"), el("span", { className: "muted" }, c.reason)));
+
+  const radio = (value, text) => el("label", { className: "inline" },
+    el("input", { type: "radio", name: "controlled", value }), text);
+
+  form.append(
+    el("h3", {}, "Check each point"), checks,
+    ...(suggestions.length ? [el("h3", {}, "AI suggestions (click to use, then verify)"), ...suggestions] : []),
+    ...(ai?.missing_details.length ? [el("h3", {}, "Ask the exporter"), el("ul", {}, ...ai.missing_details.map(q => el("li", {}, q)))] : []),
+    el("h3", {}, "Your decision"),
+    el("label", {}, "Confirmed HS code", code),
+    el("fieldset", {}, el("legend", {}, "Is this product export-controlled?"),
+      radio("false", "No, I checked the control lists"), radio("true", "Yes, review every shipment of it")),
+    el("label", {}, "Your name", el("input", { name: "reviewer", required: true, value: localStorage.reviewer ?? "" })),
+    el("label", {}, "What did you check?", el("textarea", { name: "note", required: true, rows: 2 })),
+    el("div", { className: "row" },
+      el("button", { className: "primary", value: "approve" }, "Approve"),
+      el("button", { value: "reject" }, "Reject")),
+    message);
+
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const data = new FormData(form), decision = event.submitter?.value ?? "approve";
+    if (decision === "approve" && !(data.get("hs_code") && data.get("controlled"))) {
+      message.textContent = "Enter the HS code and say whether the product is export-controlled.";
+      return;
+    }
+    localStorage.reviewer = data.get("reviewer");
+    const body = { decision, reviewer: data.get("reviewer"), note: data.get("note") };
+    if (decision === "approve") Object.assign(body, {
+      hs_code: data.get("hs_code"), export_controlled: data.get("controlled") === "true", acknowledged: data.getAll("ack"),
+    });
+    const buttons = form.querySelectorAll("button");
+    buttons.forEach(b => { b.disabled = true; });
+    try {
+      await api(`/shipments/${shipment.id}/review`, "POST", body);
+      await refresh();
+    } catch (error) {
+      message.textContent = error.message;
+      if (error.findings?.length) {  // the confirmed code can raise new points
+        showFindings(error.findings);
+        form.querySelectorAll("[name=ack]").forEach(box => { box.checked = data.getAll("ack").includes(box.value); });
+      }
+    } finally { buttons.forEach(b => { b.disabled = false; }); }
+  };
+  return form;
+}
+
+function shipmentCard(s) {
+  const facts = [s.destination_country, s.counterparty_name, s.hs_code && `HS ${s.hs_code}`, s.end_use && `End use: ${s.end_use}`];
+  const card = el("article", { className: "card" },
+    el("div", { className: "row between" }, el("span", { className: "title" }, s.description),
+      el("span", { className: `status ${s.status}` }, s.status)),
+    el("div", { className: "muted" }, facts.filter(Boolean).join(" · ")));
+  if (s.status === "review") {
+    card.append(el("p", {}, `${s.findings.length} ${s.findings.length === 1 ? "point" : "points"} to check`),
+      el("details", {}, el("summary", {}, "Review"), reviewForm(s)));
+  } else if (s.review) {
+    card.append(el("p", {}, `${s.review.reviewer}: ${s.review.note}`));
+  } else if (s.findings.length) {
+    card.append(el("ul", {}, ...s.findings.map(f => el("li", {}, findingText(f)))));
+  } else {
+    card.append(el("p", {}, "Approved automatically: confirmed product, no rule triggered."));
+  }
+  return card;
+}
+
+function productCard(p) {
+  return el("article", { className: "card row between" },
+    el("div", {}, el("div", { className: "title" }, p.description),
+      el("div", { className: "muted" }, `HS ${p.hs_code} · ${p.export_controlled ? "export-controlled" : "not controlled"} · confirmed by ${p.confirmed_by}`)),
+    el("button", { title: "The next shipment of this product is reviewed again",
+      onclick: async () => { await api(`/products/${p.id}`, "DELETE"); await refresh(); } }, "Withdraw confirmation"));
+}
+
+async function refresh() {
+  const current = tab;
+  document.getElementById("tabs").replaceChildren(...Object.entries(TABS).map(([key, text]) => {
+    const button = el("button", { onclick: () => { tab = key; refresh(); } }, text);
+    button.setAttribute("aria-pressed", key === tab);
+    return button;
+  }));
+  try {
+    const items = await api(current === "products" ? "/products" : `/shipments?status=${current}`);
+    if (current !== tab) return;  // the user has moved on
+    list.replaceChildren(...items.map(current === "products" ? productCard : shipmentCard));
+    if (!items.length) list.replaceChildren(el("p", { className: "muted" }, "Nothing here."));
+  } catch (error) { list.replaceChildren(el("p", { className: "error" }, error.message)); }
+}
+
+document.getElementById("new").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target, message = document.getElementById("new-message"), button = form.querySelector("button");
+  message.textContent = "";
+  button.disabled = true; button.textContent = "Checking…";
+  try {
+    const data = Object.fromEntries(new FormData(form));
+    if (!data.end_use.trim()) delete data.end_use;
+    const shipment = await api("/shipments", "POST", data);
+    form.reset();
+    tab = shipment.status;
+    await refresh();
+  } catch (error) { message.textContent = error.message; }
+  finally { button.disabled = false; button.textContent = "Check shipment"; }
+};
+
+api("/health").then(h => {
+  const l = h.sanctions_list;
+  document.getElementById("health").textContent =
+    `AI: ${h.ai_model ?? "off"} · Sanctions list: ${l ? `${l.names.toLocaleString()} names${l.stale ? ", OUT OF DATE" : ""}` : "NOT DOWNLOADED"}`;
+}).catch(() => {});
+refresh();
+</script>
+</body>
+</html>
